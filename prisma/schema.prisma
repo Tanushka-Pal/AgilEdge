@@ -1,0 +1,224 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+model Account {
+  id                String  @id @default(auto()) @map("_id") @db.ObjectId
+  userId            String  @db.ObjectId
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.String
+  access_token      String? @db.String
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.String
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  sessionToken String   @unique
+  userId       String   @db.ObjectId
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model User {
+  id            String    @id @default(auto()) @map("_id") @db.ObjectId
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  password      String?
+  role          UserRole  @default(EMPLOYEE)
+  companyName   String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts      Account[]
+  sessions      Session[]
+  teamMemberships TeamMember[] @relation("TeamMemberUser")
+  tasks         Task[]
+  dailyCheckins DailyCheckin[]
+  burnoutAssessments BurnoutAssessment[]
+  
+  // If user is Agile Master
+  managedTeams  Team[] @relation("TeamManager")
+}
+
+model Team {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  name        String
+  description String?
+  managerId   String   @db.ObjectId
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  manager     User         @relation("TeamManager", fields: [managerId], references: [id])
+  members     TeamMember[] @relation("TeamMemberTeam")
+  sprints     Sprint[]
+}
+
+model TeamMember {
+  id       String @id @default(auto()) @map("_id") @db.ObjectId
+  teamId   String @db.ObjectId
+  userId   String @db.ObjectId
+  joinedAt DateTime @default(now())
+
+  team Team @relation("TeamMemberTeam", fields: [teamId], references: [id])
+  user User @relation("TeamMemberUser", fields: [userId], references: [id])
+
+  @@unique([teamId, userId])
+}
+
+model Sprint {
+  id               String   @id @default(auto()) @map("_id") @db.ObjectId
+  name             String
+  teamId           String   @db.ObjectId
+  startDate        DateTime
+  endDate          DateTime
+  totalStoryPoints Int      @default(0)
+  status           SprintStatus @default(PLANNING)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  team  Team   @relation(fields: [teamId], references: [id])
+  tasks Task[]
+}
+
+model Task {
+  id               String     @id @default(auto()) @map("_id") @db.ObjectId
+  title            String
+  description      String?
+  storyPoints      Int        @default(0)
+  status           TaskStatus @default(TODO)
+  priority         Priority   @default(MEDIUM)
+  assigneeId       String?    @db.ObjectId
+  sprintId         String?    @db.ObjectId
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  assignee User?   @relation(fields: [assigneeId], references: [id])
+  sprint   Sprint? @relation(fields: [sprintId], references: [id])
+}
+
+model DailyCheckin {
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId       String   @db.ObjectId
+  date         DateTime @default(now())
+  mood         Mood
+  energyLevel  Int      // 1-10 scale
+  blockers     String?
+  comments     String?
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@unique([userId, date])
+}
+
+model BurnoutAssessment {
+  id                String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId            String   @db.ObjectId
+  assessmentDate    DateTime @default(now())
+  
+  // Core burnout indicators (1-10 scale)
+  emotionalExhaustion    Int // Feeling emotionally drained
+  depersonalization      Int // Feeling detached from work
+  personalAccomplishment Int // Feeling effective in work
+  
+  // Workload factors
+  workloadPressure       Int // 1-10 scale
+  workLifeBalance        Int // 1-10 scale
+  jobSatisfaction        Int // 1-10 scale
+  
+  // Physical symptoms
+  sleepQuality           Int // 1-10 scale
+  stressLevel            Int // 1-10 scale
+  fatigueLevel           Int // 1-10 scale
+  
+  // Work environment
+  teamSupport            Int // 1-10 scale
+  managementSupport      Int // 1-10 scale
+  workEnvironment        Int // 1-10 scale
+  
+  // Calculated burnout score (0-100)
+  burnoutScore           Int
+  
+  // Risk level based on score
+  riskLevel              BurnoutRiskLevel
+  
+  // Additional context
+  triggers               String? // What triggered this assessment
+  copingStrategies       String? // What strategies are being used
+  recommendations        String? // AI-generated recommendations
+  
+  // Weekly/Monthly tracking
+  assessmentType         AssessmentType @default(DAILY)
+  
+  user User @relation(fields: [userId], references: [id])
+  
+  @@unique([userId, assessmentDate])
+}
+
+enum UserRole {
+  AGILE_MASTER
+  EMPLOYEE
+}
+
+enum SprintStatus {
+  PLANNING
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  REVIEW
+  DONE
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum Mood {
+  HAPPY
+  NEUTRAL
+  STRESSED
+  OVERWHELMED
+}
+
+enum BurnoutRiskLevel {
+  LOW
+  MODERATE
+  HIGH
+  CRITICAL
+}
+
+enum AssessmentType {
+  DAILY
+  WEEKLY
+  MONTHLY
+}
